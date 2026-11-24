@@ -565,6 +565,9 @@ def structure_checks(g):
             out.append(("warn", k, "a group holds code_targets (D39 G3: never)"))
     for k, c, th in regroup_candidates(g):  # D39 G4
         out.append(("proposal", k, f"{c} structure children > child_threshold {th} — propose regrouping (D43)"))
+    for k, n in sorted(live.items()):  # D49: a component may exist before its source directories
+        if n["type"] == "component" and not n.get("code_targets"):
+            out.append(("info", k, "component without roots — add them with `add-code` when its source directories exist (D49)"))
     leaves = [k for k in sorted(live) if code_leaf(ns, k)]
     for k in leaves:  # D41 K3: every leaf needs a contract source
         sec = entity_sections(ns[k]["file"]) if ns[k].get("file") and os.path.exists(ns[k]["file"]) else {}

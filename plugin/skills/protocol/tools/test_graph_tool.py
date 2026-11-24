@@ -483,6 +483,11 @@ def test_graph_first():
         open(".gitignore", "w").write("x\n# graph-context:begin\n.context/\n# graph-context:end\n")
         rc, out = cli("migrate", "--track-log"); assert rc == 0 and open(".gitignore").read() == "x\n" + gt.GITIGNORE_BLOCK, open(".gitignore").read()
         rc, out = cli("migrate", "--track-log"); assert rc == 0 and "nothing to do" in out, out
+        # D49: a component may exist before its directories; check reports it as information
+        rc, out = cli("add-node", "ext", "component", "Extension", "--part-of", "app", "--summary", "planned at src/, sql/"); assert rc == 0, out
+        rc, out = cli("add-node", "ext2", "component", "Bad", "--part-of", "app", "--code", "nope/"); assert rc == 1 and "path missing `nope/`" in out, out
+        txt = "\n".join(f"{a} {b} {c}" for a, b, c in gt.structure_checks(gt.load("dependency_graph.json")))
+        assert "info ext component without roots" in txt and "info core component without roots" not in txt, txt
         print("test_graph_first: all assertions hold"); return 0
     except AssertionError as e:
         print("FAIL:", e); return 1

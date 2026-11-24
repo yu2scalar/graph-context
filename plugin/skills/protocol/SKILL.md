@@ -6,7 +6,7 @@ description: Graph-based project context management (protocol skill of the `grap
 # graph-context
 
 > Status: **v3.4.0-dev.3** (2026-10-21) — the structure model: system → component → group → feature → leaf (one class), contracts in the design documents, test_targets, move / group / dissolve; on top of: the pointer is the handover, entity files, generated views, issues as nodes, completion gate, fold hides. What changed and why: the decision register `references/40-decision-register.md`.
-> Long-form material (full data model, public decision register D1–D48) lives in `${CLAUDE_PLUGIN_ROOT}/skills/protocol/references/`.
+> Long-form material (full data model, public decision register D1–D49) lives in `${CLAUDE_PLUGIN_ROOT}/skills/protocol/references/`.
 
 ## Purpose
 
@@ -252,7 +252,9 @@ nodes, edges, issue states), show it in the interaction language, and run the co
   write the answers into the graph: the system (`add-node <id> system "<name>" --section 'Purpose=…' --section
   'Premises=…' --section 'Values=…'`, the user's words quoted), each binding requirement (`add <id> requirement …`),
   the classes when the user already knows how the structure will be divided (`config set classes …`, groups), the
-  components for source directories that exist, and features / functions for the functions the user names (with
+  components the user names — with `--code <dir>/` when the directory exists, otherwise **without roots** (D49: paths
+  that do not exist are never stored; add them with `add-code <component> <dir>/` once the directory is created; `check`
+  lists components without roots as information) — and features / functions for the functions the user names (with
   contract sections when stated). No overview document is required; nothing is invented the user did not say. Then
   Step 5. The first design work afterwards is to fill the contracts of the planned functions before their code.
 - **Existing documents** — Steps 0–5 below derive the structure from the design documents; Step 2 also **imports**
