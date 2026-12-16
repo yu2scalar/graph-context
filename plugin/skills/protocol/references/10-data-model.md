@@ -17,7 +17,7 @@
 | `docs_scope` | `<design_root>/**/*.md` | globs init reads |
 | `registries[]` | `[]` | `{type: decision\|issue, id_pattern: <regex>, file: <path>, public_column?: <n>}` — how ids in existing registers are recognised; the register row is copied verbatim into the entity file (`add-node --source-ref`, `migrate`) |
 | `views[]` | absent | `{kind: decisions\|public-decisions\|issues\|current\|plans, path: <path>}` — documents generated from the graph and entity files on every accepted write |
-| `growth_threshold` | 5 | attached decision+issue count at which a split is proposed |
+| `growth_threshold` | 5 | attached decision+issue count at which a split (feature / function) or moving attachments down (system / component / group, D52) is proposed |
 | `classes[]` | absent | `{id, label, rank, source?}` — classes of the structure read from the project's own criteria document (D38); a `depends_on` from a lower rank to a higher rank is warned by `check` |
 | `leaf_unit` | absent | `class` \| `module` \| `package` — what one leaf stands for (D39) |
 | `source_extensions` | absent | e.g. `[".java"]`; source files under component roots without a leaf are listed by name (D39 G6) |
@@ -63,7 +63,9 @@ with requirement nodes under it; groups classify by the project's own criteria; 
 structure children that holds code) is exactly one class / module / package. Restructuring: `move`, `group`,
 `dissolve` (D43). A feature starts as one node; when attached decisions+issues reach
 `growth_threshold`, or a decision applies to only part of it, handover proposes splitting into `function`
-children and the parent becomes an index node (proposal at `/graph:handover`, applied on approval). A superseded decision is folded into the surviving
+children and the parent becomes an index node (proposal at `/graph:handover`, applied on approval). A system, component
+or group at the threshold is never split: its attachments move down, or the user names the missing structure (D52).
+Expected nodes (D51, reported by `check` as information): the system, its Purpose and Premises, one requirement. A superseded decision is folded into the surviving
 decision on approval: it stays as a node with `wip_status: FOLDED`, linked by the survivor's `supersedes`, hidden by default
 (D31, D37). Resolved issues are hidden by their `issue_status`. Nothing is deleted.
 

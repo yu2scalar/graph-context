@@ -6,7 +6,7 @@ description: Graph-based project context management (protocol skill of the `grap
 # graph-context
 
 > Status: **v3.4.0-dev.3** (2026-10-21) — the structure model: system → component → group → feature → leaf (one class), contracts in the design documents, test_targets, move / group / dissolve; on top of: the pointer is the handover, entity files, generated views, issues as nodes, completion gate, fold hides. What changed and why: the decision register `references/40-decision-register.md`.
-> Long-form material (full data model, public decision register D1–D49) lives in `${CLAUDE_PLUGIN_ROOT}/skills/protocol/references/`.
+> Long-form material (full data model, public decision register D1–D52) lives in `${CLAUDE_PLUGIN_ROOT}/skills/protocol/references/`.
 
 ## Purpose
 
@@ -47,13 +47,15 @@ reaches everything from there. No handover document is written; `/graph:handover
 **Terms (D40)**: a **Node** is the unit that holds information in the graph; an **Edge** is a relation between two
 nodes; the **Entity file** `docs/entities/<id>.md` is a node's text. Source code with its doc comments is called code.
 
-**Root** is closed: `current_node`, `nodes`, `config` only.
+**Root** is closed: `current_node`, `nodes`, `config`, `revision` (written by the tool, D48) and an optional `$schema`;
+nothing else. Design information never sits in the root: it belongs to the `system` node and below.
 
 **Hierarchy (D38, D39)**: Root → `system` → `component` → `group` → `feature` → `function`, read top-down as a
 functional decomposition.
 - `system` (at most one) is the apex: the system's purpose, premises (invariants) and values; its `docs` are the
   overview documents. `requirement` nodes sit under it and `affects` the nodes they constrain. hydrate always shows
-  both and never expands through the system node.
+  both and never expands through the system node. Expected in every graph (D51): the system, its `Purpose` and
+  `Premises`, and at least one requirement; `check` reports what is missing as information and blocks nothing.
 - `component` = a deployable / buildable unit (its `code_targets` are its root directories), `part_of` the system.
 - `group` = a classification node with no code of its own (e.g. common / backend-specific). Its `class` names an entry
   of `config.classes`, which is **read from the project's own design documents** (the document that states the
@@ -132,7 +134,7 @@ A group / feature / function removed by `dissolve` is also `FOLDED`: kept as hid
 | `docs_scope` | `<design_root>/**/*.md` | globs `/graph:init` reads |
 | `registries[]` | `[]` | `{type, id_pattern, file}`: how decision/issue ids are recognised in existing registers (the source `migrate` copies from) |
 | `views[]` | absent | `{kind, path}` per generated document; kinds `decisions`, `issues`, `current`, `plans`, `public-decisions` |
-| `growth_threshold` | 5 | attached decision+issue count at which a split is proposed |
+| `growth_threshold` | 5 | attached decision+issue count at which `check` proposes a split (feature / function) or moving attachments down (system / component / group, D52) |
 | `classes[]` | absent | `{id, label, rank, source}` per class of the structure, read from the project's own criteria document (D38); a `depends_on` from a lower rank to a higher rank is warned |
 | `leaf_unit` | from the languages | `class` (Java / Kotlin / C#) \| `module` (Python / TypeScript / Rust) \| `package` (Go) — what one leaf stands for (D39) |
 | `source_extensions` | from the languages | e.g. `[".java"]`; files under component roots with these extensions and no leaf are listed by name (never read) |
@@ -157,7 +159,9 @@ Not in config, by decision: `code_roots` (derived: union of component nodes' `co
 - **Append-only.** Corrections and later notes → `append <id> "<text>"` (a dated line under `## Log`); a newer
   version of a section → `append <id> "<text>" --section <Heading>`; when a heading appears more than once, the
   **last** section with that heading is the current one. Name change → `rename`.
-- **Generated documents (P3).** Registers, the current specification, plan views and the public register are
+- **Generated documents (P3).** `current` follows the structure (D50): the system's purpose, premises and values, its
+  requirements, then component / group / feature / function with their active decisions; contracts are read in the
+  entity files or with `export`. `issues` lists every issue with its name. Registers, the current specification, plan views and the public register are
   rendered from the graph (`config.views`) on every accepted write; `validate` reports drift.
 - **Search before add (P4).** `add <id> <type> "<name>" --section 'Heading=text' …` first lists every existing
   entity of that type; read the list, then state `--new-not-duplicate "<why>"` or `--duplicate-of <id>` (then
@@ -559,6 +563,9 @@ successor's `/graph:hydrate <current_node>` output is the view. A pause is compl
    only part of the node's `code_targets`, or (c) its design document gained ≥ 2 top-level sections describing separate
    behaviours — (b) and (c) are judged by hand and, when proposed, marked `(manual)`. On approval: create `function` children with `part_of` the node, move the relevant `docs`,
    `code_targets` and decision/issue attachments to them, leave the parent with overview docs only.
+   **System, component, group (D52)** are measured by `check` too, but never split: at the threshold propose attaching
+   each decision / issue to the lower node it concerns (`remove-edge <id> part_of <node>`, then `add-edge <id> part_of
+   <lower node>`), or ask the user which component or group is missing (R8).
    **Regrouping (D39, D43)**: `check` proposes regrouping a node with more structure children than
    `config.child_threshold`. Restructuring is done only with `move <node> <new-parent> --reason …`,
    `group <id> <type> "<name>" --under <parent> <child> … --reason …` (insert a layer) and

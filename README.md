@@ -92,11 +92,11 @@ decomposition. The `system` holds the purpose, premises and values, with `requir
 classification (e.g. common / backend-specific) whose classes and ranks are read from the project's own design
 documents, never invented; a dependency against the rank order is warned. A leaf is exactly one class (or module /
 package) and only leaves hold code. `decision` and `issue` nodes attach to the structure. Root holds only
-`current_node`, `nodes`, `config`.
+`current_node`, `nodes`, `config` and `revision`; `check` says when the system, its purpose and premises, or requirements are missing.
 
-**Contract and tests**: a node's contract is what must be decided before the code and cannot be read from it. Where a
-design document states it, the document stays the contract and the node points to it (with a section anchor); the
-entity file holds only what no document states — so the divergence between documents and code remains visible.
+**Contract and tests**: a node's contract is what must be decided before the code and cannot be read from it. It
+lives in the node's entity file; an existing design document is imported once and is a snapshot afterwards. The contract
+is written independently of the code, so the divergence between the two remains visible.
 `test_targets` attach unit tests to leaves and behaviour tests to the node of the document they verify.
 
 **Restructuring**: `move`, `group` (insert a layer) and `dissolve` (the node stays as hidden history); proposals,

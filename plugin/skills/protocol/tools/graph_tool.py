@@ -66,6 +66,8 @@ ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
 MSG = {
     "growth": {"en": "Proposal: split `{n}` — {c} attached decisions/issues (threshold {t}).",
                "ja": "提案: `{n}` の分割 — 付属する decision/issue が {c} 件（しきい値 {t}）。"},
+    "growth_up": {"en": "Proposal: `{n}` ({ty}) carries {c} attached decisions/issues (threshold {t}) — attach each to the lower node it concerns (`remove-edge` / `add-edge` part_of), or ask the user which component / group is missing; no split here (D52).",
+                  "ja": "提案: `{n}`（{ty}）に付属する decision/issue が {c} 件（しきい値 {t}）— それぞれを関係する下の node へ付け替える（`remove-edge` / `add-edge` part_of）か、足りない component / group をユーザーに聞く。ここでは分割しない（D52）。"},
     "fold": {"en": "Proposal: fold `{v}` into `{s}` ({why}).",
              "ja": "提案: `{v}` を `{s}` に畳み込む（{why}）。"},
     "regroup": {"en": "Proposal: regroup `{n}` — {c} structure children (child_threshold {t}); use `group` / `move` / `dissolve` (D43).",
@@ -540,9 +542,19 @@ def timestamp_checks(ns, keys):
     return rows
 
 # ---------------------------------------------------------------- proposals
+GROWTH_UP = ("system", "component", "group")  # D52: measured like feature / function, but never proposed for a split
+
+def growth_rows(g):
+    """(node, type, attached, threshold, proposal) for every live structure node (D9, D52)."""
+    ns = g["nodes"]; th = g["config"].get("growth_threshold", 5); rows = []
+    for k, n in sorted(ns.items()):
+        if n["type"] in GROWTH_UP + ("feature", "function"):
+            c = len(attached(ns, k))
+            rows.append((k, n["type"], c, th, "—" if c < th else "MOVE DOWN / ASK" if n["type"] in GROWTH_UP else "SPLIT"))
+    return rows
+
 def growth_candidates(g):
-    ns = g["nodes"]; th = g["config"].get("growth_threshold", 5)
-    return [(f, len(attached(ns, f)), th) for f, n in ns.items() if n["type"] in ("feature", "function") and len(attached(ns, f)) >= th]
+    return [(k, c, th) for k, _, c, th, p in growth_rows(g) if p != "—"]
 
 def regroup_candidates(g):
     ns = g["nodes"]; th = g["config"].get("child_threshold", 7)
@@ -565,6 +577,16 @@ def structure_checks(g):
             out.append(("warn", k, "a group holds code_targets (D39 G3: never)"))
     for k, c, th in regroup_candidates(g):  # D39 G4
         out.append(("proposal", k, f"{c} structure children > child_threshold {th} — propose regrouping (D43)"))
+    systems = [k for k, n in sorted(live.items()) if n["type"] == "system"]  # D51: expected nodes, information only
+    if not systems:
+        out.append(("info", "(graph)", "no system node — purpose, premises and requirements have no place yet; add one with `add-node <id> system` or `migrate --add-system` (D51)"))
+    for k in systems:
+        sec = entity_sections(ns[k]["file"]) if ns[k].get("file") and os.path.exists(ns[k]["file"]) else {}
+        for h in ("Purpose", "Premises"):
+            if not sec.get(h) or sec[h].startswith(NOT_RECORDED):
+                out.append(("info", k, f"system without {h} — ask the user and write it with `append {k} \"<text>\" --section {h}` (D51)"))
+        if not any(n["type"] == "requirement" for n in live.values()):
+            out.append(("info", k, "system without requirements — add each binding one with `add <id> requirement` (D51)"))
     for k, n in sorted(live.items()):  # D49: a component may exist before its source directories
         if n["type"] == "component" and not n.get("code_targets"):
             out.append(("info", k, "component without roots — add them with `add-code` when its source directories exist (D49)"))
@@ -753,21 +775,50 @@ def render_view(g, kind):
         key = lambda x: (re.sub(r"\d", "", x[0]), int(re.sub(r"\D", "", x[0]) or 0))
         out += [r for _, r in sorted(rows_, key=key)]
     elif kind == "issues":
-        out += ["# Issue register (generated)", "", "| id | issue | status | owner | trigger | closed_by | attached to |", "|---|---|---|---|---|---|---|"]
+        out += ["# Issue register (generated)", "", "| id | name | issue | status | owner | trigger | closed_by | attached to |", "|---|---|---|---|---|---|---|---|"]
         iss = sorted((k for k, n in ns.items() if n["type"] == "issue"), key=lambda k: int(re.sub(r"\D", "", ref(k)) or 0))
         for k in iss:
-            n = ns[k]; txt = first_line(sec(k).get("Text")) if sec(k) else n["name"]
-            out.append(f"| {ref(k)} | {txt} | {n.get('issue_status', '—')} | {n.get('owner', '—')} | {n.get('trigger', '—')} | {n.get('closed_by', '—')} | {(n.get('part_of') or ['—'])[0]} |")
+            n = ns[k]; txt = first_line(sec(k).get("Text"))
+            out.append(f"| {ref(k)} | {n['name']} | {txt} | {n.get('issue_status', '—')} | {n.get('owner', '—')} | {n.get('trigger', '—')} | {n.get('closed_by', '—')} | {(n.get('part_of') or ['—'])[0]} |")
     elif kind == "current":
-        out += ["# Current specification (generated: active decisions per node)", ""]
-        by = defaultdict(list)
+        out += ["# Current specification (generated: the structure from the system down, with its active decisions)", ""]  # D50
+        by = defaultdict(list); shown = set()
         for k in decs:
             if ns[k].get("wip_status") != "FOLDED": by[(ns[k].get("part_of") or ["(unattached)"])[0]].append(k)
-        for parent in sorted(by):
-            out += [f"## {parent}", ""]
-            for k in by[parent]:
-                out.append(f"- **{ref(k)}** ({decision_status(ns, k)}): {first_line(sec(k).get('Statement')) if sec(k) else ns[k]['name']}")
-            out.append("")
+        def dec_lines(parent):
+            shown.add(parent)
+            return [f"- **{ref(k)}** ({decision_status(ns, k)}): {first_line(sec(k).get('Statement')) if sec(k) else ns[k]['name']}" for k in by.get(parent, [])]
+        struct = lambda k: ns[k]["type"] in ("system",) + STRUCT_CHILD and not hidden(ns[k]) and not in_plan(ns, k)
+        def node(k, depth):
+            n = ns[k]; kids = [c for c in structure_children(ns, k) if struct(c)]; s_ = sec(k)
+            head = f"{n['name']} (`{k}`, {n['type']}" + (f", class {n['class']}" if n.get("class") else "") + ")"
+            summary = first_line(s_.get("Summary")); summary = "" if summary == "—" or summary.startswith(NOT_RECORDED) else summary
+            if n["type"] in ("feature", "function") and not kids and not by.get(k):  # one line for a node with nothing below it
+                out.append(f"- {head}" + (f": {summary}" if summary else "")); return
+            if out[-1] != "": out.append("")
+            out.extend(["#" * min(depth, 6) + " " + head, ""])
+            if n["type"] == "system":
+                for h in HEADINGS["system"]: out.extend([f"**{h}**", "", s_.get(h) or NOT_RECORDED, ""])
+                reqs = sorted(j for j, m in ns.items() if m["type"] == "requirement" and m.get("part_of") == [k] and not hidden(m))
+                if reqs:
+                    out.extend(["#" * min(depth + 1, 6) + " Requirements", ""])
+                    for j in reqs:
+                        out.append(f"- **{j}** — {ns[j]['name']}: {first_line(sec(j).get('Statement'))}" + (f" (affects {', '.join(ns[j]['affects'])})" if ns[j].get("affects") else ""))
+                        out.extend("  " + l for l in dec_lines(j))
+                    out.append("")
+            elif summary: out.extend([summary, ""])
+            own = dec_lines(k)
+            if own: out.extend(own + [""])
+            one_line = lambda c: ns[c]["type"] in ("feature", "function") and not by.get(c) and not any(struct(x) for x in structure_children(ns, c))
+            for c in sorted(kids, key=lambda c: (not one_line(c), c)): node(c, depth + 1)
+            if out[-1] != "": out.append("")
+        tops = sorted((k for k in ns if struct(k) and not (ns[k].get("part_of") and struct(ns[k]["part_of"][0]))), key=lambda k: (ns[k]["type"] != "system", k))
+        for k in tops: node(k, 2)
+        rest = [p for p in sorted(by) if p not in shown]
+        if rest:
+            if out[-1] != "": out.append("")
+            out += ["## Decisions attached outside the structure (plan steps, unattached)", ""]
+            for p in rest: out += [f"### {p}", ""] + dec_lines(p) + [""]
     elif kind == "plans":
         out += ["# Plans (generated: goal, steps, decisions)", ""]
         for k in sorted(x for x, n in ns.items() if n["type"] == "plan"):
@@ -984,7 +1035,8 @@ def cmd_hydrate(g, args):
 def proposals(g, lang):
     lines = []
     for f, c, t in growth_candidates(g):
-        lines.append(MSG["growth"][lang].format(n=f, c=c, t=t))
+        ty = g["nodes"][f]["type"]
+        lines.append(MSG["growth_up" if ty in GROWTH_UP else "growth"][lang].format(n=f, c=c, t=t, ty=ty))
     for v, s, why in fold_candidates(g):
         lines.append(MSG["fold"][lang].format(v=v, s=s, why=why))
     for k, c, t in regroup_candidates(g):
@@ -995,8 +1047,7 @@ def cmd_check(g, args):
     ns = g["nodes"]
     print("## check\n")
     print("### Growth (attached = decision/issue nodes whose `part_of` is this node; `affects` does not count). Criterion (a) threshold is computed here; criteria (b) partial-scope decision and (c) design doc with ≥2 separate top-level sections are judged by hand.")
-    th = g["config"].get("growth_threshold", 5)
-    print(table(["node", "type", "attached", "threshold", "proposal"], [(f, n["type"], len(attached(ns, f)), th, "SPLIT" if len(attached(ns, f)) >= th else "—") for f, n in sorted(ns.items()) if n["type"] in ("feature", "function")]))
+    print(table(["node", "type", "attached", "threshold", "proposal"], growth_rows(g)))
     print("\n### Fold candidates"); print(table(["victim", "survivor", "why"], fold_candidates(g)))
     print("\n### Staleness — timestamp layer"); print(table(["node", "code last changed", "docs last changed", "finding"], timestamp_checks(ns, [k for k, n in sorted(ns.items()) if n["type"] not in ("decision", "issue")])))
     print("\n### Staleness — content layer (D24)"); print(table(["severity", "scope", "finding"], content_checks(g)))

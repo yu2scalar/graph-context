@@ -488,6 +488,33 @@ def test_graph_first():
         rc, out = cli("add-node", "ext2", "component", "Bad", "--part-of", "app", "--code", "nope/"); assert rc == 1 and "path missing `nope/`" in out, out
         txt = "\n".join(f"{a} {b} {c}" for a, b, c in gt.structure_checks(gt.load("dependency_graph.json")))
         assert "info ext component without roots" in txt and "info core component without roots" not in txt, txt
+        # D50: the current view follows the structure, every active decision exactly once; the issues view shows the name
+        new = ["--new-not-duplicate", "test"]; dsec = lambda t: [x for h in ("Public summary", "User's words", "Reason", "Date") for x in ("--section", f"{h}=x")] + ["--section", f"Statement={t}"]
+        g0 = gt.load("dependency_graph.json"); sysn = [k for k, n in g0["nodes"].items() if n["type"] == "system"][0]
+        chk = lambda: "\n".join(f"{a} {b} {c}" for a, b, c in gt.structure_checks(gt.load("dependency_graph.json")))
+        assert f"info {sysn} system without requirements" in chk() and "no system node" not in chk() and "system without Purpose" not in chk(), chk()  # D51
+        rc, out = cli("add", "req-a", "requirement", "Req A", "--part-of", sysn, "--section", "Statement=Must hold A.", "--section", "Source=user", *new); assert rc == 0, out
+        assert "system without requirements" not in chk(), chk()
+        rc, out = cli("add", "pl", "plan", "Plan", "--part-of", sysn, "--section", "Goal=g", "--section", "Approval=a", *new); assert rc == 0, out
+        rc, out = cli("add-node", "pl-1", "function", "Step", "--part-of", "pl", "--status", "PLANNED", "--summary", "s"); assert rc == 0, out
+        for i, p in (("dx-sys", sysn), ("dx-req", "req-a"), ("dx-feat", "routing"), ("dx-step", "pl-1")):
+            rc, out = cli("add", i, "decision", i, "--part-of", p, *dsec(f"Says {i}."), *new); assert rc == 0, out
+        for i in range(5):
+            rc, out = cli("add", f"q{i}", "issue", f"Question name {i}", "--part-of", sysn, "--owner", "user", "--trigger", "t", "--section", f"Text=Background {i}.", "--section", "Source=s", *new); assert rc == 0, out
+        g = gt.load("dependency_graph.json"); cur = gt.render_view(g, "current")
+        order = [cur.index(x) for x in (f"(`{sysn}`, system)", "**Purpose**", "**Premises**", "**Values**", "### Requirements", "Must hold A.", "Says dx-sys.", "(`core`, component)", "(`routing`, feature)", "Says dx-feat.", "outside the structure", "Says dx-step.")]
+        assert order == sorted(order), (order, cur)
+        assert all(cur.count(f"Says {i}.") == 1 for i in ("dx-sys", "dx-req", "dx-feat", "dx-step")) and "(`pl-1`" not in cur, cur
+        assert "| q0 | Question name 0 | Background 0. | open |" in gt.render_view(g, "issues"), gt.render_view(g, "issues")
+        # D52: the system is measured; the proposal there is not a split
+        row = [r for r in gt.growth_rows(g) if r[0] == sysn][0]; assert row[1:] == ("system", 6, 5, "MOVE DOWN / ASK"), row
+        assert any(f"`{sysn}` (system)" in l and "split `" not in l for l in gt.proposals(g, "en")) and any("ここでは分割しない" in l for l in gt.proposals(g, "ja")), gt.proposals(g, "en")
+        # D50 / D51 without a system: the tree starts at its top nodes, the missing system is information
+        g["nodes"] = {k: n for k, n in g["nodes"].items() if n["type"] in ("component", "feature", "function") and not k.startswith("pl")}
+        for n in g["nodes"].values():
+            if n["type"] == "component": n.pop("part_of", None)
+        cur = gt.render_view(g, "current"); assert "## " in cur and "(`core`, component)" in cur and "(`routing`, feature)" in cur, cur
+        assert any(b == "(graph)" and "no system node" in c for _, b, c in gt.structure_checks(g))
         print("test_graph_first: all assertions hold"); return 0
     except AssertionError as e:
         print("FAIL:", e); return 1
